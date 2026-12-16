@@ -1,0 +1,5 @@
+mqtt_broker: "127.0.0.1"
+mqtt_port: 1883
+topic: "facility/+/+/telemetry"
+api_host: "127.0.0.1"
+api_port: 7070

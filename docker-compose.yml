@@ -1,0 +1,51 @@
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2.0
+    container_name: agro-mosquitto-broker
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/config/mosquitto.conf:/mosquitto/config/mosquitto.conf
+    networks:
+      - iot_network
+    restart: unless-stopped
+
+  http_api:
+    build: ./http_api
+    container_name: agro-http-api
+    ports:
+      - "7070:7070"
+    networks:
+      - iot_network
+    restart: unless-stopped
+
+  mqtt_fetcher:
+    build: ./mqtt_fetcher
+    container_name: agro-mqtt-fetcher
+    environment:
+      - MQTT_BROKER=mosquitto
+      - MQTT_PORT=1883
+      - API_BASE_URL=http://http_api:7070
+    depends_on:
+      - mosquitto
+      - http_api
+    networks:
+      - iot_network
+    restart: unless-stopped
+
+  web_ui:
+    build: ./web_ui
+    container_name: agro-web-ui
+    ports:
+      - "7071:7071"
+    environment:
+      - API_BASE_URL=http://http_api:7070
+    depends_on:
+      - http_api
+    networks:
+      - iot_network
+    restart: unless-stopped
+
+networks:
+  iot_network:
+    driver: bridge
