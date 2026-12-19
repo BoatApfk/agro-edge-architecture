@@ -31,6 +31,11 @@ Web UI (Streamlit) / Swagger  <── Read / Configure (HTTP REST) ────�
 
 Open **5 separate PowerShell terminals** and run the following commands in order.
 
+
+
+```powershell
+
+
 ### 1. Start Eclipse Mosquitto (Port `1883`)
 ```powershell
 & "C:\Program Files\mosquitto\mosquitto.exe" -c C:\agro-edge-architecture\mosquitto\config\mosquitto.conf -v
