@@ -7,7 +7,8 @@ import paho.mqtt.client as mqtt
 
 BROKER = "localhost"
 PORT = 1883
-TOPIC = "facility/zone2/solar-node-01/telemetry"
+TELEMETRY_TOPIC = "facility/zone2/solar-node-01/telemetry"
+ACTION_TOPIC = "facility/zone2/solar-node-01/action"
 
 offline_buffer = deque(maxlen=100)
 is_connected = False
@@ -18,6 +19,8 @@ def on_connect(client, userdata, flags, reason_code, properties=None):
     if reason_code == 0:
         is_connected = True
         print(f"[Zone 2 Edge] Connected to Mosquitto at {BROKER}:{PORT}")
+        client.subscribe(ACTION_TOPIC, qos=1)
+        print(f"[Zone 2 Edge] Listening for actions on: {ACTION_TOPIC} (QoS 1)")
     else:
         is_connected = False
 
@@ -26,6 +29,16 @@ def on_disconnect(client, userdata, flags, reason_code, properties=None):
     global is_connected
     is_connected = False
     print("[Zone 2 Edge] Broker disconnected! Switching to local ring buffer...")
+
+
+def on_message(client, userdata, msg):
+    try:
+        payload = json.loads(msg.payload.decode("utf-8"))
+        actions = payload.get("actions", [])
+        for action in actions:
+            print(f"[Zone 2 Edge] >>> ACTION RECEIVED: {action} <<<")
+    except json.JSONDecodeError:
+        print(f"[Zone 2 Edge] Invalid JSON action on {msg.topic}")
 
 
 def generate_telemetry() -> dict:
@@ -51,6 +64,7 @@ def main():
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     client.on_connect = on_connect
     client.on_disconnect = on_disconnect
+    client.on_message = on_message
     client.connect_async(BROKER, PORT, keepalive=30)
     client.loop_start()
 
@@ -60,10 +74,10 @@ def main():
         if is_connected:
             while offline_buffer:
                 buffered_msg = offline_buffer.popleft()
-                client.publish(TOPIC, json.dumps(buffered_msg), qos=1)
+                client.publish(TELEMETRY_TOPIC, json.dumps(buffered_msg), qos=1)
                 print(f"[Zone 2 Edge] Flushed buffered reading from {buffered_msg['timestamp']}")
 
-            client.publish(TOPIC, json.dumps(reading), qos=1)
+            client.publish(TELEMETRY_TOPIC, json.dumps(reading), qos=1)
             print(f"[Zone 2 Edge] Published -> {reading['metrics']}")
         else:
             offline_buffer.append(reading)

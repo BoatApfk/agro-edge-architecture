@@ -4,7 +4,7 @@ import pandas as pd
 import requests
 import streamlit as st
 
-API_BASE_URL = os.getenv("API_BASE_URL", "http://http_api:7070")
+API_BASE_URL = os.getenv("API_BASE_URL", "http://127.0.0.1:7070")
 
 st.set_page_config(
     page_title="Dual-Zone Agro-Edge Monitor",
@@ -14,6 +14,69 @@ st.set_page_config(
 st.title("Dual-Zone Resilient Edge Monitor — Ghana Agro-Processing")
 st.caption("Hybrid Event-Driven (MQTT) + Level 2 RESTful Micro-Architecture")
 
+# --- Sidebar: Runtime Configuration (Configure Arrow) ---
+with st.sidebar:
+    st.header("Runtime Configuration")
+    st.caption("Update alert thresholds live via `PUT /api/config/thresholds`")
+    try:
+        cfg_resp = requests.get(f"{API_BASE_URL}/api/config/thresholds", timeout=3)
+        current_cfg = cfg_resp.json().get("thresholds", {})
+    except Exception:
+        current_cfg = {
+            "zone1_max_humidity_pct": 75.0,
+            "zone2_max_pm10_ugm3": 150.0,
+            "zone2_min_irradiance_wm2": 600.0,
+            "zone2_min_panel_voltage_v": 18.0,
+        }
+
+    with st.form("threshold_form"):
+        z1_hum = st.number_input(
+            "Zone 1 Max Humidity (%)",
+            min_value=0.0,
+            max_value=100.0,
+            value=float(current_cfg.get("zone1_max_humidity_pct", 75.0)),
+            step=1.0,
+        )
+        z2_pm10 = st.number_input(
+            "Zone 2 Max PM10 (µg/m³)",
+            min_value=0.0,
+            value=float(current_cfg.get("zone2_max_pm10_ugm3", 150.0)),
+            step=5.0,
+        )
+        z2_irr = st.number_input(
+            "Zone 2 Min Irradiance (W/m²)",
+            min_value=0.0,
+            value=float(current_cfg.get("zone2_min_irradiance_wm2", 600.0)),
+            step=10.0,
+        )
+        z2_volt = st.number_input(
+            "Zone 2 Min Panel Voltage (V)",
+            min_value=0.0,
+            value=float(current_cfg.get("zone2_min_panel_voltage_v", 18.0)),
+            step=0.5,
+        )
+        submitted = st.form_submit_button("Apply Thresholds")
+        if submitted:
+            payload = {
+                "zone1_max_humidity_pct": z1_hum,
+                "zone2_max_pm10_ugm3": z2_pm10,
+                "zone2_min_irradiance_wm2": z2_irr,
+                "zone2_min_panel_voltage_v": z2_volt,
+            }
+            try:
+                put_resp = requests.put(
+                    f"{API_BASE_URL}/api/config/thresholds",
+                    json=payload,
+                    timeout=3,
+                )
+                if put_resp.status_code == 200:
+                    st.success("Thresholds updated live!")
+                else:
+                    st.error(f"Update failed: HTTP {put_resp.status_code}")
+            except Exception as exc:
+                st.error(f"API error: {exc}")
+
+# --- Main Dashboard: Live Zones & Nodes (Read Arrow) ---
 try:
     zones_resp = requests.get(f"{API_BASE_URL}/api/zones", timeout=3)
     zones_data = zones_resp.json().get("zones", {})
@@ -43,11 +106,15 @@ for idx, (zone_id, col) in enumerate(zip(["zone1", "zone2"], [col1, col2])):
 
         for node_id, node in nodes.items():
             with st.expander(f"Node: {node_id} — Status: {node['status'].upper()}", expanded=True):
-                if node["alerts"]:
+                if node.get("alerts"):
                     for alert in node["alerts"]:
                         st.warning(alert)
                 else:
                     st.success("All parameters within nominal thresholds")
+
+                actions = node.get("actions", [])
+                if actions:
+                    st.info(f"Triggered Edge Actions: {', '.join(actions)}")
 
                 st.json(node["latest_metrics"])
 

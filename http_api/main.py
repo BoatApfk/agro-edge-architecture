@@ -7,7 +7,7 @@ import uvicorn
 app = FastAPI(
     title="Dual-Zone Agro-Processing Edge API",
     description="Level 2 REST API for Crop Sun-Drying (Zone 1) and Solar Microgrid (Zone 2)",
-    version="1.0.0",
+    version="1.1.0",
 )
 
 # In-memory state store: zones -> zone_id -> nodes -> node_id
@@ -16,40 +16,87 @@ facility_state: Dict[str, Dict[str, Any]] = {
     "zone2": {"name": "Solar Microgrid & Energy Infrastructure", "nodes": {}},
 }
 
+# Dynamic runtime configuration (replaces hardcoded alert thresholds)
+threshold_config: Dict[str, float] = {
+    "zone1_max_humidity_pct": 75.0,
+    "zone2_max_pm10_ugm3": 150.0,
+    "zone2_min_irradiance_wm2": 600.0,
+    "zone2_min_panel_voltage_v": 18.0,
+}
+
 
 class TelemetryPayload(BaseModel):
     timestamp: Optional[str] = None
     metrics: Dict[str, float] = Field(..., description="Sensor key-value readings")
 
 
+class ThresholdConfigUpdate(BaseModel):
+    zone1_max_humidity_pct: Optional[float] = Field(None, ge=0, le=100)
+    zone2_max_pm10_ugm3: Optional[float] = Field(None, ge=0)
+    zone2_min_irradiance_wm2: Optional[float] = Field(None, ge=0)
+    zone2_min_panel_voltage_v: Optional[float] = Field(None, ge=0)
+
+
 def evaluate_node_status(zone_id: str, metrics: Dict[str, float]) -> Dict[str, Any]:
-    """Computes domain-specific resilience alerts for Zone 1 and Zone 2."""
+    """Computes domain-specific resilience alerts and recommended edge actions."""
     alerts: List[str] = []
+    actions: List[str] = []
     node_status = "nominal"
 
     if zone_id == "zone1":
-        # Crop drying spoilage & rain hazard detection
         if metrics.get("rain_detected", 0) > 0:
             alerts.append("RAIN_DETECTED: Cover crop drying floor immediately")
-        if metrics.get("humidity_pct", 0) > 75.0:
-            alerts.append("HIGH_HUMIDITY: Fungal spoilage risk on drying beds")
+            actions.append("CLOSE_DRYING_COVER")
+        if metrics.get("humidity_pct", 0) > threshold_config["zone1_max_humidity_pct"]:
+            alerts.append(
+                f"HIGH_HUMIDITY: Fungal spoilage risk (>{threshold_config['zone1_max_humidity_pct']}%)"
+            )
+            actions.append("ENABLE_VENTILATION")
 
     elif zone_id == "zone2":
-        # Harmattan dust soiling & microgrid degradation detection
         pm10 = metrics.get("pm10_ugm3", 0)
         panel_v = metrics.get("panel_voltage_v", 24.0)
         irradiance = metrics.get("irradiance_wm2", 0)
 
-        if pm10 > 150.0:
-            alerts.append(f"HEAVY_DUST_SOILING: PM10 at {pm10} ug/m3")
-        if irradiance > 600.0 and panel_v < 18.0:
-            alerts.append("EFFICIENCY_DROP: High irradiance with low panel voltage (panel cleaning required)")
+        if pm10 > threshold_config["zone2_max_pm10_ugm3"]:
+            alerts.append(
+                f"HEAVY_DUST_SOILING: PM10 at {pm10} ug/m3 (>{threshold_config['zone2_max_pm10_ugm3']})"
+            )
+            actions.append("TRIGGER_PV_CLEANING_ALERT")
+        if (
+            irradiance > threshold_config["zone2_min_irradiance_wm2"]
+            and panel_v < threshold_config["zone2_min_panel_voltage_v"]
+        ):
+            alerts.append("EFFICIENCY_DROP: High irradiance with low panel voltage")
+            actions.append("TRIGGER_PV_CLEANING_ALERT")
 
     if alerts:
         node_status = "warning"
 
-    return {"status": node_status, "alerts": alerts}
+    # Deduplicate actions while preserving order
+    unique_actions = list(dict.fromkeys(actions))
+    return {"status": node_status, "alerts": alerts, "actions": unique_actions}
 
+
+# --- Runtime Configuration Endpoints (Configure Arrow) ---
+
+@app.get("/api/config/thresholds", status_code=status.HTTP_200_OK)
+def get_thresholds():
+    """Retrieve current dynamic alert thresholds."""
+    return {"thresholds": threshold_config}
+
+
+@app.put("/api/config/thresholds", status_code=status.HTTP_200_OK)
+def update_thresholds(update: ThresholdConfigUpdate):
+    """Update one or more alert thresholds at runtime without restarting services."""
+    changes = update.model_dump(exclude_none=True)
+    if not changes:
+        raise HTTPException(status_code=400, detail="No threshold fields provided")
+    threshold_config.update(changes)
+    return {"message": "Thresholds updated", "thresholds": threshold_config}
+
+
+# --- Zone & Node Endpoints (Read & Telemetry Arrows) ---
 
 @app.get("/api/zones", status_code=status.HTTP_200_OK)
 def list_zones():
@@ -91,7 +138,7 @@ def get_node_details(zone_id: str, node_id: str):
 
 @app.post("/api/zones/{zone_id}/nodes/{node_id}/telemetry", status_code=status.HTTP_201_CREATED)
 def ingest_telemetry(zone_id: str, node_id: str, payload: TelemetryPayload, response: Response):
-    """Ingest new telemetry reading, auto-register node if new, and return 201 Created."""
+    """Ingest telemetry, auto-register node, evaluate rules, and return recommended actions."""
     if zone_id not in facility_state:
         facility_state[zone_id] = {"name": f"Dynamic Zone {zone_id}", "nodes": {}}
 
@@ -105,6 +152,7 @@ def ingest_telemetry(zone_id: str, node_id: str, payload: TelemetryPayload, resp
             "zone_id": zone_id,
             "status": health["status"],
             "alerts": health["alerts"],
+            "actions": health["actions"],
             "last_seen": ts,
             "latest_metrics": payload.metrics,
             "history": [],
@@ -112,6 +160,7 @@ def ingest_telemetry(zone_id: str, node_id: str, payload: TelemetryPayload, resp
     else:
         nodes[node_id]["status"] = health["status"]
         nodes[node_id]["alerts"] = health["alerts"]
+        nodes[node_id]["actions"] = health["actions"]
         nodes[node_id]["last_seen"] = ts
         nodes[node_id]["latest_metrics"] = payload.metrics
 
@@ -127,6 +176,7 @@ def ingest_telemetry(zone_id: str, node_id: str, payload: TelemetryPayload, resp
         "resource_uri": f"/api/zones/{zone_id}/nodes/{node_id}",
         "status": health["status"],
         "alerts": health["alerts"],
+        "actions": health["actions"],
     }
 
 
