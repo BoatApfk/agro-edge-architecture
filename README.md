@@ -1,11 +1,15 @@
 # Dual-Zone Resilient Edge Architecture — Ghana Agro-Processing Facility
 
-A hybrid **Event-Driven (MQTT / QoS 1)** and **Level 2 RESTful (FastAPI)** micro-architecture designed for off-grid agro-processing facilities in Ghana.
+## Scenario & Problem Statement
+Off-grid agro-processing facilities in Ghana operate with intermittent connectivity and face two continuous operational hazards:
+* **Zone 1 (Crop Sun-Drying Floor):** Sudden rain spikes and high ambient humidity cause fungal spoilage and post-harvest crop loss.
+* **Zone 2 (Solar Microgrid & Energy Infrastructure):** Harmattan dust accumulation (PM10 soiling) degrades photovoltaic panel voltage and efficiency under high solar irradiance.
 
-* **Zone 1 (Crop Sun-Drying Floor):** Monitors ambient temperature, humidity, wind speed, and rain detection to prevent fungal spoilage and rain damage.
-* **Zone 2 (Solar Microgrid & Energy Infrastructure):** Monitors PM10 dust concentration, solar irradiance, panel voltage, and battery state of charge to detect Harmattan dust soiling and efficiency drops.
-
----
+## Project Goals
+* **Resilient Telemetry:** Deliver continuous sensor data using **MQTT (QoS 1)** paired with a bounded local ring buffer (`deque(maxlen=100)`) so edge nodes do not lose readings during broker disconnects.
+* **Decoupled Microservices:** Separate protocol bridging (`mqtt_fetcher`), state & rule evaluation (`http_api`), and operator visualization (`web_ui`).
+* **Level 2 RESTful Management:** Expose resource-oriented endpoints (`GET`, `POST`, `PUT`) with standard HTTP status codes (`200`, `201`) and `Location` headers.
+* **Closed-Loop Control:** Support both automated **Action** commands pushed back to edge nodes and live runtime **Configure** updates without restarting services.
 
 ## Architecture Overview
 
