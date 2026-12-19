@@ -35,7 +35,8 @@ Open **5 separate PowerShell terminals** and run the following commands in order
 
 ```powershell
 
-### 2. Start `http_api` (mosquitto ``)
+
+
 ### 1. Start Eclipse Mosquitto (Port `1883`)
 ```powershell
 & "C:\Program Files\mosquitto\mosquitto.exe" -c C:\agro-edge-architecture\mosquitto\config\mosquitto.conf -v
