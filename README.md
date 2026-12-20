@@ -43,6 +43,10 @@ Open **5 separate PowerShell terminals** and run the following commands in order
 ```
 *(Optional Docker alternative: `docker compose up -d mosquitto`)*
 
+### step one
+```
+& "C:\Program Files\mosquitto\mosquitto.exe" -c C:\agro-edge-architecture\mosquitto\config\mosquitto.conf -v
+
 ### 2. Start `http_api` (Port `7070`)
 ```powershell
 cd C:\agro-edge-architecture\http_api
@@ -54,7 +58,6 @@ uv run --no-project uvicorn main:app --host 127.0.0.1 --port 7070
 ```powershell
 cd C:\agro-edge-architecture\mqtt_fetcher
 uv run --no-project python fetcher.py
-```
 
 ### 4. Start Edge Simulators
 **Zone 1 (Crop Sun-Drying Floor):**
