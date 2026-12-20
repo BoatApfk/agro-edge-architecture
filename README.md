@@ -43,9 +43,6 @@ Open **5 separate PowerShell terminals** and run the following commands in order
 ```
 *(Optional Docker alternative: `docker compose up -d mosquitto`)*
 
-### step one
-```
-& "C:\Program Files\mosquitto\mosquitto.exe" -c C:\agro-edge-architecture\mosquitto\config\mosquitto.conf -v
 
 ### 2. Start `http_api` (Port `7070`)
 ```powershell
